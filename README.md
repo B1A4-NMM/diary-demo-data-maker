@@ -10,9 +10,28 @@
 
 ## 3. Remotion-Server 일기 저장
 
-이 도구는 일기 파일을 생성하지 않고 Remotion-Server 백엔드의 `POST /diary` API를 호출해 DB에 바로 저장합니다.
+이 도구는 OpenAI 호환 API로 페르소나 기반 일기 본문을 생성한 뒤, 일기 파일을 만들지 않고 Remotion-Server 백엔드의 `POST /diary` API를 호출해 DB에 바로 저장합니다.
 
 기본 실행은 현재 날짜 기준 하루 뒤 날짜를 `writtenDate`로 사용합니다. 예를 들어 현재 날짜가 `2026-07-18`이면 `writtenDate`는 `2026-07-19`입니다.
+
+먼저 환경변수를 설정합니다.
+
+```bash
+export OPENAI_API_KEY="<openai-api-key>"
+export ACCESS_TOKEN="<remotion-server-access-token>"
+```
+
+또는 `.env` 파일에 아래처럼 넣을 수 있습니다.
+
+```bash
+OPENAI_API_KEY="<openai-api-key>"
+OPENAI_BASE_URL="https://api.openai.com/v1"
+OPENAI_MODEL="gpt-5.6"
+ACCESS_TOKEN="<remotion-server-access-token>"
+DIARY_API_BASE_URL="http://localhost:3000"
+```
+
+학교 API Gateway가 OpenAI 호환 엔드포인트를 제공한다면 `OPENAI_API_KEY`에는 학교에서 받은 gateway key를 넣고, `OPENAI_BASE_URL`에는 학교 gateway의 base URL을 넣습니다.
 
 사용자는 일기 본문을 직접 쓰지 않고 페르소나 정보만 입력할 수 있습니다.
 
@@ -28,7 +47,7 @@ ACCESS_TOKEN="<access-token>" npm run dev -- \
   --weather SUNNY
 ```
 
-위 명령은 `2026-07-19`부터 5일치 일기 본문을 페르소나에 맞춰 생성하고, 각 일기를 `POST /diary`로 저장합니다.
+위 명령은 OpenAI 호환 API로 `2026-07-19`부터 5일치 일기 본문을 페르소나에 맞춰 생성하고, 각 일기를 `POST /diary`로 저장합니다.
 
 저장 전에 생성될 일기만 확인하려면 `--dry-run`을 사용합니다.
 
@@ -40,6 +59,18 @@ npm run dev -- \
   --job 학생 \
   --location 부산 \
   --traits "취업준비,불안이 많음,친구와 자주 만남"
+```
+
+OpenAI API를 쓰지 않고 로컬 템플릿 생성만 확인하려면 `--generator template`을 사용합니다.
+
+```bash
+npm run dev -- \
+  --dry-run \
+  --generator template \
+  --count 3 \
+  --age 24 \
+  --job 학생 \
+  --location 부산
 ```
 
 특정 일기 본문을 직접 저장하고 싶을 때만 `--content`를 사용합니다.

@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
@@ -24,6 +25,10 @@ type CliOptions = {
     count: number;
     seed?: string;
     dryRun: boolean;
+    generator: "openai" | "template";
+    openaiApiKey?: string;
+    openaiBaseUrl: string;
+    openaiModel: string;
     name?: string;
     age?: number;
     job?: string;
@@ -128,9 +133,11 @@ const JOB_SCENES: Record<string, DiaryScene[]> = {
     ],
 };
 
+loadLocalEnv();
+
 const program = new Command()
     .name("diary-demodata-maker")
-    .description("Remotion-Server POST /diary API로 하루뒤 데모 일기를 저장합니다.")
+    .description("AI로 페르소나 일기를 생성하고 Remotion-Server POST /diary API로 저장합니다.")
     .option("--base-url <url>", "Remotion-Server base URL", process.env.DIARY_API_BASE_URL ?? "http://localhost:3000")
     .option("--token <token>", "Bearer access token. 없으면 ACCESS_TOKEN 환경변수를 사용합니다.", process.env.ACCESS_TOKEN)
     .option("--content <content>", "저장할 일기 본문")
@@ -142,6 +149,10 @@ const program = new Command()
     .option("--audio <path>", "첨부할 오디오 파일 경로. 여러 번 지정할 수 있습니다.", collect, [])
     .option("--count <number>", "생성/저장할 일기 개수", parsePositiveInteger, 1)
     .option("--seed <seed>", "페르소나 일기 생성용 시드")
+    .option("--generator <generator>", "일기 생성 방식: openai 또는 template", parseGenerator, "openai")
+    .option("--openai-api-key <key>", "OpenAI/API Gateway key. 없으면 OPENAI_API_KEY 환경변수를 사용합니다.", process.env.OPENAI_API_KEY)
+    .option("--openai-base-url <url>", "OpenAI 호환 API base URL", process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1")
+    .option("--openai-model <model>", "OpenAI Responses API model", process.env.OPENAI_MODEL ?? "gpt-5.6")
     .option("--name <name>", "페르소나 이름")
     .option("--age <number>", "페르소나 나이", parsePositiveInteger)
     .option("--job <job>", "페르소나 직업. 예: 개발자, 학생, 디자이너")
@@ -167,10 +178,14 @@ async function main() {
     if (!options.token && !options.dryRun) {
         throw new Error("access token이 필요합니다. --token 또는 ACCESS_TOKEN 환경변수를 설정해주세요.");
     }
+    if (!options.content && options.generator === "openai" && !options.openaiApiKey) {
+        throw new Error("OpenAI API key가 필요합니다. --openai-api-key 또는 OPENAI_API_KEY 환경변수를 설정해주세요.");
+    }
 
     for (let index = 0; index < options.count; index += 1) {
+        const diaryContent = options.content ?? await generateDiaryContent(index, persona, options);
         const dto = CreateDiaryDtoSchema.parse({
-            content: options.content ?? generatePersonaDiary(index, persona),
+            content: diaryContent,
             writtenDate: options.count === 1 ? writtenDate : dayjs(writtenDate).add(index, "day").format("YYYY-MM-DD"),
             weather: options.weather,
             latitude: options.latitude,
@@ -187,6 +202,53 @@ async function main() {
         const result = await postDiary(dto, options);
         console.log(`[${index + 1}/${options.count}] saved diary`, result);
     }
+}
+
+async function generateDiaryContent(index: number, currentPersona: Persona, opts: CliOptions) {
+    if (opts.generator === "template") {
+        return generateTemplateDiary(index, currentPersona);
+    }
+
+    return generateOpenAiDiary(index, currentPersona, opts);
+}
+
+async function generateOpenAiDiary(index: number, currentPersona: Persona, opts: CliOptions) {
+    const targetDate = opts.count === 1 ? writtenDate : dayjs(writtenDate).add(index, "day").format("YYYY-MM-DD");
+    const response = await fetch(`${opts.openaiBaseUrl.replace(/\/$/, "")}/responses`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${opts.openaiApiKey}`,
+        },
+        body: JSON.stringify({
+            model: opts.openaiModel,
+            reasoning: { effort: "low" },
+            instructions: [
+                "당신은 한국어 데모 일기 데이터를 만드는 작가입니다.",
+                "출력은 일기 본문 한 개만 작성합니다. 제목, 날짜, JSON, markdown, 따옴표는 쓰지 않습니다.",
+                "Remotion-Server가 content를 분석해 감정, 활동, 대상, todo를 추출할 수 있도록 구체적인 사건과 감정을 자연스럽게 포함합니다.",
+                "허용 감정 예시는 감사, 친밀, 만족감, 편안, 행복, 불안, 피로, 성취감, 차분, 부담입니다.",
+                "일기는 4~7문장, 250~450자 정도로 작성합니다.",
+                "페르소나와 직업/거주지/특이사항이 은근히 드러나야 하지만 프로필 소개문처럼 쓰지 않습니다.",
+                "같은 실행에서 여러 개를 만들 때 내용과 사건이 반복되지 않게 합니다.",
+            ].join("\n"),
+            input: buildDiaryPrompt(index, targetDate, currentPersona),
+        }),
+    });
+
+    const responseText = await response.text();
+    const payload = parseResponseBody(responseText);
+
+    if (!response.ok) {
+        throw new Error(`OpenAI Responses API failed (${response.status}): ${responseText}`);
+    }
+
+    const content = extractOpenAiText(payload).trim();
+    if (!content) {
+        throw new Error("OpenAI 응답에서 일기 본문을 찾지 못했습니다.");
+    }
+
+    return content;
 }
 
 async function postDiary(dto: CreateDiaryDto, opts: CliOptions) {
@@ -234,7 +296,50 @@ async function fileToBlob(filePath: string) {
     return new Blob([buffer]);
 }
 
-function generatePersonaDiary(index: number, currentPersona: Persona) {
+function buildDiaryPrompt(index: number, targetDate: string, currentPersona: Persona) {
+    return [
+        `writtenDate: ${targetDate}`,
+        `entryIndex: ${index + 1}`,
+        `seedHint: ${options.seed ?? targetDate}`,
+        "persona:",
+        `- name: ${currentPersona.name ?? "미입력"}`,
+        `- age: ${currentPersona.age ?? "미입력"}`,
+        `- gender: ${currentPersona.gender ?? "미입력"}`,
+        `- job: ${currentPersona.job ?? "미입력"}`,
+        `- location: ${currentPersona.location ?? "미입력"}`,
+        `- traits: ${currentPersona.traits.length > 0 ? currentPersona.traits.join(", ") : "미입력"}`,
+        "",
+        "요청: 위 페르소나가 해당 날짜에 쓴 것 같은 자연스러운 1인칭 한국어 일기를 생성해주세요.",
+    ].join("\n");
+}
+
+function extractOpenAiText(payload: unknown) {
+    if (typeof payload !== "object" || payload === null) {
+        return "";
+    }
+
+    const response = payload as {
+        output_text?: unknown;
+        output?: Array<{
+            content?: Array<{
+                text?: unknown;
+                type?: string;
+            }>;
+        }>;
+    };
+
+    if (typeof response.output_text === "string") {
+        return response.output_text;
+    }
+
+    return response.output
+        ?.flatMap((item) => item.content ?? [])
+        .map((content) => typeof content.text === "string" ? content.text : "")
+        .join("")
+        ?? "";
+}
+
+function generateTemplateDiary(index: number, currentPersona: Persona) {
     const scene = pickScene(currentPersona);
     const profile = describePersona(currentPersona);
     const traitSentence = makeTraitSentence(currentPersona.traits);
@@ -333,6 +438,13 @@ function parseWeather(value: string) {
     return parsed.data;
 }
 
+function parseGenerator(value: string) {
+    if (value !== "openai" && value !== "template") {
+        throw new InvalidArgumentError("generator는 openai 또는 template이어야 합니다.");
+    }
+    return value;
+}
+
 function parseNumber(value: string) {
     const numberValue = Number(value);
     if (!Number.isFinite(numberValue)) {
@@ -380,6 +492,31 @@ function createRng(seed: string) {
         value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
         return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
     };
+}
+
+function loadLocalEnv() {
+    if (!existsSync(".env")) {
+        return;
+    }
+
+    const envText = readFileSync(".env", "utf8");
+    for (const line of envText.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) {
+            continue;
+        }
+
+        const separatorIndex = trimmed.indexOf("=");
+        if (separatorIndex === -1) {
+            continue;
+        }
+
+        const key = trimmed.slice(0, separatorIndex).trim();
+        const value = trimmed.slice(separatorIndex + 1).trim().replace(/^["']|["']$/g, "");
+        if (key && process.env[key] === undefined) {
+            process.env[key] = value;
+        }
+    }
 }
 
 main().catch((error: unknown) => {
