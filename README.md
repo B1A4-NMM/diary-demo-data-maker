@@ -8,3 +8,66 @@
 
 ## 2. 개발 과정
 
+## 3. Remotion-Server 일기 저장
+
+이 도구는 일기 파일을 생성하지 않고 Remotion-Server 백엔드의 `POST /diary` API를 호출해 DB에 바로 저장합니다.
+
+기본 실행은 현재 날짜 기준 하루 뒤 날짜를 `writtenDate`로 사용합니다. 예를 들어 현재 날짜가 `2026-07-18`이면 `writtenDate`는 `2026-07-19`입니다.
+
+사용자는 일기 본문을 직접 쓰지 않고 페르소나 정보만 입력할 수 있습니다.
+
+```bash
+ACCESS_TOKEN="<access-token>" npm run dev -- \
+  --count 5 \
+  --name 민지 \
+  --age 29 \
+  --gender 여성 \
+  --job 개발자 \
+  --location 서울 \
+  --traits "내향적,완벽주의,아침형 인간" \
+  --weather SUNNY
+```
+
+위 명령은 `2026-07-19`부터 5일치 일기 본문을 페르소나에 맞춰 생성하고, 각 일기를 `POST /diary`로 저장합니다.
+
+저장 전에 생성될 일기만 확인하려면 `--dry-run`을 사용합니다.
+
+```bash
+npm run dev -- \
+  --dry-run \
+  --count 3 \
+  --age 24 \
+  --job 학생 \
+  --location 부산 \
+  --traits "취업준비,불안이 많음,친구와 자주 만남"
+```
+
+특정 일기 본문을 직접 저장하고 싶을 때만 `--content`를 사용합니다.
+
+```bash
+ACCESS_TOKEN="<access-token>" npm run dev -- \
+  --content "오늘은 프로젝트 데모 데이터를 만들었다. 기능이 잘 동작해서 뿌듯했다." \
+  --weather SUNNY
+```
+
+서버 주소가 기본값 `http://localhost:3000`과 다르면 `--base-url`로 지정합니다.
+
+```bash
+npm run dev -- \
+  --base-url http://localhost:3000 \
+  --token "<access-token>" \
+  --written-date 2026-07-19 \
+  --weather SUNNY
+```
+
+이미지와 오디오는 multipart 파일 필드로 보냅니다. 이미지는 서버 기준 최대 10개까지 전송합니다.
+
+```bash
+npm run dev -- \
+  --token "<access-token>" \
+  --photo ./sample-1.jpg \
+  --photo ./sample-2.jpg \
+  --audio ./voice.m4a
+```
+
+지원하는 weather 값은 `SUNNY`, `CLOUDY`, `RAINY`, `SNOWY`, `STORMY`, `WINDY`, `SMOG`, `NONE`입니다.
