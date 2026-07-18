@@ -79,7 +79,7 @@ ACCESS_TOKEN="<remotion-server-access-token>"
 DIARY_API_BASE_URL="http://localhost:3000"
 ```
 
-학교 API Gateway가 OpenAI 호환 엔드포인트를 제공한다면 `OPENAI_API_KEY`에는 학교에서 받은 gateway key를 넣고, `OPENAI_BASE_URL`에는 학교 gateway의 base URL을 넣습니다.
+사용하는 AI API가 OpenAI 호환 엔드포인트를 제공한다면 필요에 따라 `OPENAI_API_KEY`에는 해당 서비스의 API key를 넣고, `OPENAI_BASE_URL`에는 해당 서비스의 base URL을 넣습니다. OpenAI 공식 API를 그대로 사용한다면 기본값인 `https://api.openai.com/v1`을 사용하면 됩니다.
 
 사용자는 일기 본문을 직접 쓰지 않고 페르소나 정보만 입력할 수 있습니다.
 
