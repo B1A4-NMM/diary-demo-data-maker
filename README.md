@@ -8,6 +8,54 @@
 
 ## 2. 개발 과정
 
+### 2.1 기술 스택
+
+- TypeScript
+- Node.js
+- Zod
+- Commander
+- Day.js
+- OpenAI 호환 API
+- Remotion-Server `POST /diary` API
+
+### 2.2 TypeScript와 Node.js를 선택한 이유
+
+이 도구는 단순히 임의의 텍스트 파일을 생성하는 프로그램이 아니라, 하루뒤 서비스의 실제 일기 저장 구조에 맞는 데모 데이터를 생성하고 서버 API로 저장하는 CLI 도구입니다.
+
+Python도 데이터 생성에는 충분히 좋은 선택이지만, 이 프로젝트에서는 일기 저장 DTO, 감정 enum, 날씨 enum, 관계 enum처럼 백엔드/프론트 데이터 구조와 강하게 연결되는 값들을 정확히 맞추는 것이 중요했습니다. 그래서 TypeScript를 사용해 데이터 구조를 타입으로 고정하고, 생성 데이터가 서버 스키마와 어긋나는 문제를 줄이고자 했습니다.
+
+또한 하루뒤 백엔드/프론트가 JavaScript/TypeScript 생태계와 연결되어 있다면 추후 enum, DTO, API 요청 타입을 공유하거나 맞추기 쉽다는 장점도 있습니다.
+
+### 2.3 Zod를 사용한 이유
+
+데모 데이터 생성기는 실행 시점에 사용자가 입력한 값과 AI가 생성한 결과를 다룹니다. 이 값들은 정적 타입만으로는 완전히 보장하기 어렵기 때문에 Zod를 사용해 런타임 검증을 함께 적용했습니다.
+
+예를 들어 `writtenDate`는 `YYYY-MM-DD` 형식이어야 하고, `weather`는 서버에서 허용하는 enum 값이어야 합니다. Zod 스키마를 통해 이런 값들을 API 요청 전에 검증할 수 있어, 잘못된 데모 데이터가 Remotion-Server로 전송되는 문제를 줄일 수 있습니다.
+
+### 2.4 CLI 도구로 구현한 이유
+
+데모 일기 생성은 반복적으로 실행되는 작업이기 때문에 웹 화면보다 터미널에서 빠르게 실행할 수 있는 CLI 형태가 적합하다고 판단했습니다.
+
+Commander를 사용해 `--count`, `--age`, `--job`, `--location`, `--traits` 같은 옵션을 명확하게 받을 수 있게 했고, Day.js를 사용해 오늘 기준 하루 뒤 날짜부터 일기 작성일을 자동으로 증가시키도록 구성했습니다.
+
+### 2.5 생성 및 저장 흐름
+
+현재 도구의 역할은 AI로 일기 본문을 생성하고, 생성된 본문을 Remotion-Server의 일기 저장 API에 전달하는 것입니다. 감정 분석 결과나 metadata JSON을 이 도구에서 직접 만들지는 않습니다.
+
+전체 흐름은 다음과 같습니다.
+
+```text
+사용자 페르소나 입력
+→ CLI가 입력값 파싱 및 검증
+→ OpenAI 호환 API로 일기 content 생성
+→ Remotion-Server POST /diary 호출
+→ Remotion-Server가 Diary 저장
+→ Remotion-Server 내부 AI 분석 실행
+→ metadata, Target, Activity, Emotion, Todo 등 관련 데이터 저장
+```
+
+이렇게 역할을 나눈 이유는 실제 서비스의 저장 흐름을 최대한 유지하기 위해서입니다. 데모 데이터라고 해서 DB에 직접 insert하거나 metadata를 외부에서 주입하지 않고, 실제 사용자가 일기를 작성했을 때와 동일하게 `POST /diary` API를 거치도록 구성했습니다.
+
 ## 3. Remotion-Server 일기 저장
 
 이 도구는 OpenAI 호환 API로 페르소나 기반 일기 본문을 생성한 뒤, 일기 파일을 만들지 않고 Remotion-Server 백엔드의 `POST /diary` API를 호출해 DB에 바로 저장합니다.
